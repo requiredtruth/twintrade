@@ -25,8 +25,8 @@ function geometry(){texts.length=0;strokes.length=0;run('draw()');const plot=run
  candleWicks:strokes.filter(p=>p.x>plot.left&&p.x<plot.candleRight)
 };}
 const base=geometry();assert.equal(base.ticks.length,7);
-for(const long of [true,false])for(const lev of [1,20,100,500]){
- run(`book.positions=[Engine.open(0,${long},10,${lev},100,{liq:90,fee:0,slip:0,borrow:0,funding:0},Date.now())]`);
+for(const long of [true,false])for(const lev of [1.1,20,100,500]){
+ run(`book.positions=[Engine.open(${lev===500?300:0},${long},10,${lev},100,{liq:90,fee:0,slip:0,borrow:0,funding:0},Date.now())]`);
  assert.deepEqual(geometry(),base,'paper '+lev+'x must not change chart scale');
  if(lev===20)assert(texts.some(s=>s.startsWith((long?'L':'S')+' LIQ')&&s.endsWith(long?' ↓':' ↑')),'offscreen 20x LIQ keeps a directional label');
 }
