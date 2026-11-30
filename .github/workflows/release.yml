@@ -76,6 +76,19 @@ jobs:
             printf '\n**IMPORTANT: Separately signed one-off APK.** This cannot update the regular TwinTrade installation in place. Uninstalling the old app can erase local paper history and wallet data; back up and verify wallet recovery material before considering removal. The original update-signing certificate remains unchanged.\n' >> "$out/notes.md"
           fi
           python3 tools/prepare-release.py "v$version"
+          # Android instrumentation must have the same signer as its target.
+          # Preserve the checked-in fixture and verify its hashes before re-signing.
+          sha256sum -c tests/android-audio/SHA256SUMS
+          "$signer" sign --v4-signing-enabled false --ks build/signing.jks --ks-pass pass:android --out build/audio-test-signed.apk tests/android-audio/test.apk
+          test "$(cert build/audio-test-signed.apk)" = "$(cert dist/TwinTrade.apk)"
+          echo "TWINTRADE_AUDIO_TEST_APK=$PWD/build/audio-test-signed.apk" >> "$GITHUB_ENV"
+      - name: Upload signed release candidate
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-release-candidate
+          path: dist/TwinTrade.apk
+          if-no-files-found: ignore
       - name: Enable KVM for Android startup regression
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

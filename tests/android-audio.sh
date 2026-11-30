@@ -20,6 +20,7 @@ fi
  exit 0
 fi
 sha256sum -c tests/android-audio/SHA256SUMS
-adb install -r tests/android-audio/test.apk
+# CI may re-sign the verified fixture with the exact candidate APK certificate.
+adb install -r "${TWINTRADE_AUDIO_TEST_APK:-tests/android-audio/test.apk}"
 adb shell am instrument -w com.twintrade.audiotest/.AudioRecoveryTest | tee build/android-audio-focus.log
 grep -F 'PASS: native PCM' build/android-audio-focus.log
