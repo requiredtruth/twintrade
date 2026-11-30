@@ -115,3 +115,7 @@ Shared network failover and fee-source validation from Rough Path Alpha are inte
 ## 0.66.0
 
 Adds the Profile performance chart and closed-trade analytics, including Sharpe/Sortino, to the 0.65.0 integration. Ratio definitions and available-history limits are shown inside the panel.
+
+## 0.80.0 — chart price-scale isolation
+
+Only candle highs/lows and the valid market mark determine chart price bounds. Own and public entries, liquidation levels, averages and exits are overlays only; opening or closing a position cannot zoom the price axis. Off-screen own levels retain directional gutter labels and can be reached by vertical panning.

@@ -39,6 +39,32 @@ jobs:
         with:
           name: browser-qa
           path: build/mobile-qa.png
+      - name: Build signed current release when source version is new
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.TWINTRADE_SIGNING_JKS_B64 }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import xml.etree.ElementTree as E; print(E.parse("app/src/main/AndroidManifest.xml").getroot().get("{http://schemas.android.com/apk/res/android}versionCode"))')
+          out="releases/v$version"
+          if [ -f "$out/TwinTrade.apk" ]; then exit 0; fi
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::New APK requires the existing signing keystore in TWINTRADE_SIGNING_JKS_B64; refusing to publish an incompatible APK."
+            exit 1
+          fi
+          mkdir -p build "$out"
+          trap 'rm -f build/signing.jks' EXIT
+          printf '%s' "$RELEASE_SIGNING_KEY" | base64 -d > build/signing.jks
+          chmod 600 build/signing.jks
+          bash build.sh
+          python3 tools/package-web.py
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          previous=$(find releases -mindepth 2 -maxdepth 2 -name TwinTrade.apk | sort -V | tail -1)
+          cert() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:' | sort; }
+          test -n "$(cert "$previous")"
+          test "$(cert "$previous")" = "$(cert dist/TwinTrade.apk)"
+          cp tools/pending-release.json "$out/release.json"
+          cp tools/pending-release-notes.md "$out/notes.md"
+          python3 tools/prepare-release.py "v$version"
       - name: Enable KVM for Android startup regression
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

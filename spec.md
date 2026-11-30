@@ -472,3 +472,7 @@ Settings and Stats export a local UTF-8 text report through the Android file pic
 Polygon EIP-1559 approval, open and close transactions use at least 25 gwei priority fee and retain the RPC estimate's base-fee headroom. The explicit minimum-tip rejection is reported as a rejected broadcast. Other ambiguous broadcast outcomes retain receipt reconciliation. Dismissing an error only hides its Positions row and preserves diagnostics and transaction tracking.
 
 Approval and market-order receipt polling queries the exact transaction hash directly, tolerates temporarily unavailable receipts and transient RPC responses, and uses a verified alternate Polygon endpoint when the configured public RPC is one of the defaults. No state-changing request is retried by receipt polling.
+
+## 0.80.0 chart price-scale isolation
+
+Position entries, liquidation levels, averages and exits never contribute to the visible price range. Own off-screen levels retain directional edge labels; their actual lines remain clipped until the chart is panned. Regression fixtures cover paper and live positions and 1×, 20×, 100× and 500× leverage. APK uses versionCode 80 and versionName 0.80.0.

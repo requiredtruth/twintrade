@@ -611,9 +611,10 @@ function chartExitLevels(positions){
 }
 // Keep labels in the left gutter and give the market price first choice of row.
 function drawChartLabels(ctx,price,exits,trades,Y,left,top,bottom){
- const tradeRows=trades.map(([value,style,label,pnl,up,pct])=>({
-  anchor:Y(value),style,label,details:[pnl,pct].filter(Boolean),up
- })).filter(row=>row.anchor>=top-16&&row.anchor<=bottom+16);
+ const tradeRows=trades.map(([value,style,label,pnl,up,pct,keepAtEdge])=>{
+  const anchor=Y(value),edge=anchor<top?' ↑':anchor>bottom?' ↓':'';
+  return {anchor,style,label:label+(keepAtEdge?edge:''),details:[pnl,pct].filter(Boolean),up,keepAtEdge};
+ }).filter(row=>Number.isFinite(row.anchor)&&(row.keepAtEdge||row.anchor>=top-16&&row.anchor<=bottom+16));
  const rows=exits.map(({price,style,side})=>{
   const anchor=Y(price),edge=anchor<top?'↑ ':anchor>bottom?'↓ ':'';
   return {anchor,style,label:edge+style.label+' '+side+' · $'+price.toFixed(price<1?6:2),boxed:true};
@@ -688,11 +689,11 @@ let mine=(mode==='paper'?book.positions:livePositions).filter(chartPair);
 const exitLevels=chartExitLevels(mine);
 let others=$('overlay').checked?publicTrades.filter(p=>chartPair(p)&&p.isOpen&&(!selectedPublic||p.id===selectedPublic)):[];
 let cl=clusteredPublic(others);let overlays=mine.concat(cl.singles,cl.groups);
-/* Own entries and liquidation levels stay in the default scale, including
- * BTCDEGEN positions on BTC. Public levels never stretch the chart. */
+/* Price geometry is independent of ALL position overlays. Keep distant
+ * levels at their actual coordinates; clipping and edge labels handle them. */
 const pvScale=priceOf(pair);
 let lo=Math.min(...a.map(c=>c.l)),hi=Math.max(...a.map(c=>c.h));
-if(pvScale>0){lo=Math.min(lo,pvScale);hi=Math.max(hi,pvScale);}for(const p of mine)for(const v of [p.entry,safeLiq(p)])if(Number.isFinite(v)&&v>0){lo=Math.min(lo,v);hi=Math.max(hi,v);}
+if(Number.isFinite(pvScale)&&pvScale>0){lo=Math.min(lo,pvScale);hi=Math.max(hi,pvScale);}
 let pad=Math.max((hi-lo)*.15,hi*.0003);lo-=pad;hi+=pad;const scaleSpan=hi-lo;lo+=view.yOff*scaleSpan;hi+=view.yOff*scaleSpan;
 const plot=chartPlot(w),right=plot.right,top=20,bottom=h-40,headPad=plot.left,Y=v=>top+(hi-v)/(hi-lo)*(bottom-top);ctx.font='10px monospace';for(let i=0;i<=6;i++){let v=lo+(hi-lo)*i/6,y=Y(v);ctx.strokeStyle='#202938';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillStyle='#8290a5';ctx.fillText(v.toFixed(2),right+5,y+3)}
 let step=plot.candleWidth/Math.max(1,a.length);
@@ -703,7 +704,7 @@ ctx.save();ctx.beginPath();ctx.rect(0,top,right,bottom-top);ctx.clip();
 /* Pass 1: stroke every trade line. Pass 2: all trade labels (with live PnL). */
 const tradeTags=[];
 const pnlOf=p=>{const v=p.kind==='paper'?Engine.value(p,refPrice(p.pair)).net:p.kind==='live'?liveValue(p):estPnl(p.entry,p.long,p.lev,p.amount,refPrice(p.pair));if(!Number.isFinite(v))return [null,true,null];const pct=p.amount>0?v/p.amount*100:NaN;return [fmtPnl(v),v>=0,Number.isFinite(pct)?`(${pct>=0?'+':''}${pct.toFixed(1)}%)`:null];};
-for(const p of mine.slice().reverse()){strokeLine(p.entry,p.long?LINE_STYLE.myLong:LINE_STYLE.myShort);const q=pnlOf(p);tradeTags.push([p.entry,p.long?LINE_STYLE.myLong:LINE_STYLE.myShort,`${p.long?'L':'S'} ${levLabel(p.lev)}× ${cashLabel(p.amount)}${p.pair===300&&pair===0?' D':''} NET`,q[0],q[1],q[2]]);const liq=safeLiq(p);if(liq>0){strokeLine(liq,LINE_STYLE.myLiq);tradeTags.push([liq,LINE_STYLE.myLiq,`${p.long?'L':'S'} LIQ${p.pair===300&&pair===0?' D':''}${p.kind==='live'&&!(p.liq>0)?' EST':''} ${money(liq)}`,null,true,null]);}}
+for(const p of mine.slice().reverse()){strokeLine(p.entry,p.long?LINE_STYLE.myLong:LINE_STYLE.myShort);const q=pnlOf(p);tradeTags.push([p.entry,p.long?LINE_STYLE.myLong:LINE_STYLE.myShort,`${p.long?'L':'S'} ${levLabel(p.lev)}× ${cashLabel(p.amount)}${p.pair===300&&pair===0?' D':''} NET`,q[0],q[1],q[2],true]);const liq=safeLiq(p);if(liq>0){strokeLine(liq,LINE_STYLE.myLiq);tradeTags.push([liq,LINE_STYLE.myLiq,`${p.long?'L':'S'} LIQ${p.pair===300&&pair===0?' D':''}${p.kind==='live'&&!(p.liq>0)?' EST':''} ${money(liq)}`,null,true,null,true]);}}
 /* Include every valid position, including small collateral and distant levels. */
 const visibleSingles=cl.singles.filter(p=>(p.amount||0)>0);for(const p of visibleSingles){const st=p.long?LINE_STYLE.otherLong:LINE_STYLE.otherShort;strokeLine(p.entry,st);const q=pnlOf(p);tradeTags.push([p.entry,st,`${p.long?'L':'S'} ${levLabel(p.lev)}× ${cashLabel(p.amount)}${p.pair===300&&pair===0?' D':''}`,q[0],q[1],q[2]]);}
 for(const g of cl.groups){const st=g.long?LINE_STYLE.aggLong:LINE_STYLE.aggShort;strokeLine(g.entry,st);tradeTags.push([g.entry,st,`AVG ${g.long?'L':'S'} ×${g.count} ${cashLabel(g.amount)}`,null,true,null]);}

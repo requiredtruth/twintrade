@@ -1,0 +1,1 @@
+Price chart range ignores all position overlays. Personal offscreen entries and liquidation levels retain arrow labels and are reachable through vertical panning. Includes paper/live and multi-leverage regression fixtures. Release requires preserved signing certificate and CI verification.

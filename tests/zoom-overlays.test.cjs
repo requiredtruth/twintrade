@@ -17,6 +17,24 @@ run('pair=1;renderPublic()');assert(!node('publicTrades').innerHTML.includes('BT
 run('setChartSpan(1)');assert.equal(run('view.span'),10);run('setChartSpan(999999)');assert.equal(run('view.span'),10080);
 const T=require('../app/src/main/assets/trade-state.js'),E=require('../app/src/main/assets/engine.js'),t=Date.UTC(2026,9,3);const bars=Array.from({length:1440},(_,i)=>({t:t+i*60000,o:i+1,h:i+3,l:i+.5,c:i+2,source:'gains-history'}));const hour=T.aggregateCandles(bars,60);assert.equal(hour.length,24);assert.equal(hour[0].o,1);assert.equal(hour[0].c,61);assert.equal(hour[0].h,62);assert.equal(hour[0].l,.5);assert.equal(E.mergeCandles([],bars,t+1440*60000).length,1440);
 let history=0,publics=0;env.loadHistory=async()=>history++;env.loadPublicSnapshot=async()=>publics++;run('pair=0;historyLoadedAt[0]=publicLoadedAt=Date.now();view={span:1440,off:3,yOff:1};onAppResume()');assert.equal(history,0);assert.equal(publics,0);assert.equal(run('view.off'),3);run('historyLoadedAt[0]=publicLoadedAt=Date.now()-61000;onAppResume()');assert.equal(history,1);assert.equal(publics,1);
+// Position overlays must never change price ticks or candle geometry.
+run(`pair=0;mode='paper';view={span:75,off:0,yOff:0};book.positions=[];prices[0]=100;
+ $('overlay').checked=false;$('avgOverlay').checked=false;`);
+function geometry(){texts.length=0;strokes.length=0;run('draw()');const plot=run('chartPlot(393)');return {
+ ticks:texts.filter(s=>/^\d+\.\d{2}$/.test(s)),
+ candleWicks:strokes.filter(p=>p.x>plot.left&&p.x<plot.candleRight)
+};}
+const base=geometry();assert.equal(base.ticks.length,7);
+for(const long of [true,false])for(const lev of [1,20,100,500]){
+ run(`book.positions=[Engine.open(0,${long},10,${lev},100,{liq:90,fee:0,slip:0,borrow:0,funding:0},Date.now())]`);
+ assert.deepEqual(geometry(),base,'paper '+lev+'x must not change chart scale');
+ if(lev===20)assert(texts.some(s=>s.startsWith((long?'L':'S')+' LIQ')&&s.endsWith(long?' ↓':' ↑')),'offscreen 20x LIQ keeps a directional label');
+}
+run(`mode='live';livePositions=[{id:'far',pair:0,kind:'live',long:true,entry:180,liq:20,lev:20,amount:10}]`);
+assert.deepEqual(geometry(),base,'live entry and LIQ must not change chart scale');
+assert(texts.some(s=>s.startsWith('L LIQ')&&s.endsWith(' ↓')));
+run('view.yOff=-80/5.2');geometry();assert(texts.some(s=>s.startsWith('L LIQ')&&!s.endsWith(' ↓')&&!s.endsWith(' ↑')),'panning reveals the actual liquidation level');
+run("mode='paper';livePositions=[];book.positions=[];view.yOff=0;$('overlay').checked=true;$('avgOverlay').checked=true");
 // Draw paper and live exits through the actual chart entry point.
 run(`pair=0;mode='paper';view={span:75,off:0,yOff:0};
  book.positions=[{id:'p',pair:300,kind:'paper',long:true,entry:100,lev:100,amount:10,
