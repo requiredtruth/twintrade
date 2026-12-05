@@ -113,18 +113,22 @@ public final class MarketStore {
     JSONObject old=p.optJSONObject("exits");
     double best=old!=null&&old.optDouble("trail")==trail?old.optDouble("best",price):price;
     double chandelier=old!=null&&old.optDouble("atr")==atr?old.optDouble("chandelier",0):0;
-    double halfBest=0,halfStop=0;
+    double halfBest=0,halfStop=0,halfBase=0,halfAnchor=0;
     if(half){
+     halfAnchor=p.getDouble("entry");
      if(old!=null&&old.optBoolean("half",false)&&old.optDouble("halfStop",0)>0&&old.optDouble("halfBest",0)>0){
       halfBest=old.getDouble("halfBest");halfStop=old.getDouble("halfStop");
+      halfBase=old.has("halfBase")?old.getDouble("halfBase"):halfStop-d*.5*Math.max(0,d*(halfBest-halfAnchor));
      }else{
       double initialAtr=halfAtr(pair,System.currentTimeMillis());
       if(!(initialAtr>0))throw new Exception("Half a Chandelier needs 15 consecutive completed one-minute candles (14 ATR ranges). Wait for history to finish loading.");
-      halfBest=price;halfStop=price-d*3*initialAtr;
+      halfBest=d>0?Math.max(halfAnchor,price):Math.min(halfAnchor,price);
+      halfBase=halfAnchor-d*3*initialAtr;
+      halfStop=halfBase+d*.5*Math.max(0,d*(halfBest-halfAnchor));
       if(!Double.isFinite(halfStop)||halfStop<=0||d*(price-halfStop)<=0)throw new Exception("Half a Chandelier cannot set a valid initial stop at this price.");
      }
     }
-    p.put("exits",new JSONObject().put("tp",tp).put("sl",sl).put("trail",trail).put("atr",atr).put("half",half).put("best",best).put("chandelier",chandelier).put("halfBest",halfBest).put("halfStop",halfStop));
+    p.put("exits",new JSONObject().put("tp",tp).put("sl",sl).put("trail",trail).put("atr",atr).put("half",half).put("best",best).put("chandelier",chandelier).put("halfBest",halfBest).put("halfStop",halfStop).put("halfBase",halfBase).put("halfAnchor",halfAnchor));
     save(true);
     return "OK";
    }
@@ -144,11 +148,20 @@ public final class MarketStore {
    if(d*(price-best*(1-d*trail/100))<=0)return "Trailing exit";
   }
   if(exits.optBoolean("half",false)){
-   double stop=exits.optDouble("halfStop",0),oldBest=exits.optDouble("halfBest",price);
+   double stop=exits.optDouble("halfStop",0);
    if(stop>0){
-    double gain=Math.max(0,d*(price-oldBest));
-    if(gain>0){exits.put("halfBest",price).put("halfStop",stop+d*gain*.5);stop+=d*gain*.5;cachedBook=null;}
-    if(d*(price-stop)<=0)return "Half a Chandelier exit";
+    // Absolute formula: base +/- half the new cumulative high/low from entry.
+    // A reversal or repeat of an existing extreme cannot drift the stop.
+    double anchor=exits.optDouble("halfAnchor",p.getDouble("entry"));
+    double oldBest=exits.optDouble("halfBest",anchor);
+    double base=exits.has("halfBase")?exits.getDouble("halfBase"):stop-d*.5*Math.max(0,d*(oldBest-anchor));
+    double nextBest=longSide?Math.max(anchor,Math.max(oldBest,price)):Math.min(anchor,Math.min(oldBest,price));
+    double nextStop=base+d*.5*Math.max(0,d*(nextBest-anchor));
+    if(nextStop!=stop||nextBest!=oldBest||!exits.has("halfBase")){
+     exits.put("halfAnchor",anchor).put("halfBase",base).put("halfBest",nextBest).put("halfStop",nextStop);
+     cachedBook=null;
+    }
+    if(d*(price-nextStop)<=0)return "Half a Chandelier exit";
    }
   }
   if(atr>0){
