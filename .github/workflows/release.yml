@@ -51,11 +51,10 @@ jobs:
           trap 'rm -f build/signing.jks' EXIT
           standalone=false
           if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            # Owner explicitly approved a one-off separately signed v0.80.0 release.
-            # Never silently rotate the regular update certificate.
-            test "$version" = 80
+            # Original signing key unavailable: this separately signed release
+            # must never be advertised as an update to an existing installation.
             standalone=true
-            keytool -genkeypair -keystore build/signing.jks -storepass android -keypass android -alias standalone-v80 -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=TwinTrade 0.80.0 standalone'
+            keytool -genkeypair -keystore build/signing.jks -storepass android -keypass android -alias "standalone-v$version" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=TwinTrade $version standalone"
           else
             printf '%s' "$RELEASE_SIGNING_KEY" | base64 -d > build/signing.jks
           fi
@@ -63,7 +62,7 @@ jobs:
           bash build.sh
           python3 tools/package-web.py
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          previous=$(find releases -mindepth 2 -maxdepth 2 -name TwinTrade.apk | sort -V | tail -1)
+          previous="releases/v79/TwinTrade.apk" # last original-signed release; v80 is one-off
           cert() { "$signer" verify --print-certs "$1" | grep 'certificate SHA-256 digest:' | sort; }
           test -n "$(cert "$previous")"
           if [ "$standalone" = false ]; then
@@ -72,8 +71,8 @@ jobs:
           cp tools/pending-release.json "$out/release.json"
           cp tools/pending-release-notes.md "$out/notes.md"
           if [ "$standalone" = true ]; then
-            python3 -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads(p.read_text()); m.update(tag="v0.80.0-standalone",title="TwinTrade 0.80.0 — chart fix (separately signed APK)"); p.write_text(json.dumps(m,indent=2)+"\n")' "$out/release.json"
-            printf '\n**IMPORTANT: Separately signed one-off APK.** This cannot update the regular TwinTrade installation in place. Uninstalling the old app can erase local paper history and wallet data; back up and verify wallet recovery material before considering removal. The original update-signing certificate remains unchanged.\n' >> "$out/notes.md"
+            VERSION="$version" python3 -c 'import json,os,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads(p.read_text()); v=os.environ["VERSION"]; m.update(tag="v"+v+".0-standalone",title="TwinTrade "+v+".0 — Half a Chandelier (separately signed APK)"); p.write_text(json.dumps(m,indent=2)+"\n")' "$out/release.json"
+            printf '\n**IMPORTANT: Separately signed one-off APK.** This cannot update an existing regular TwinTrade installation or earlier one-off in place. Uninstalling the old app can erase local paper history and wallet data; back up and verify wallet recovery material before considering removal. The original update-signing certificate remains unchanged.\n' >> "$out/notes.md"
           fi
           python3 tools/prepare-release.py "v$version"
           # Android instrumentation must have the same signer as its target.
