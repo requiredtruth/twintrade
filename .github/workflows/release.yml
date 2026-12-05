@@ -71,7 +71,7 @@ jobs:
           cp tools/pending-release.json "$out/release.json"
           cp tools/pending-release-notes.md "$out/notes.md"
           if [ "$standalone" = true ]; then
-            VERSION="$version" python3 -c 'import json,os,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads(p.read_text()); v=os.environ["VERSION"]; m.update(tag="v"+v+".0-standalone",title="TwinTrade "+v+".0 — Half a Chandelier (separately signed APK)"); p.write_text(json.dumps(m,indent=2)+"\n")' "$out/release.json"
+            VERSION="$version" python3 -c 'import json,os,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads(p.read_text()); v=os.environ["VERSION"]; m.update(tag="v0."+v+".0-standalone",title="TwinTrade 0."+v+".0 — Half a Chandelier (separately signed APK)"); p.write_text(json.dumps(m,indent=2)+"\n")' "$out/release.json"
             printf '\n**IMPORTANT: Separately signed one-off APK.** This cannot update an existing regular TwinTrade installation or earlier one-off in place. Uninstalling the old app can erase local paper history and wallet data; back up and verify wallet recovery material before considering removal. The original update-signing certificate remains unchanged.\n' >> "$out/notes.md"
           fi
           python3 tools/prepare-release.py "v$version"
