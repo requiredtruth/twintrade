@@ -331,14 +331,19 @@ function halfChandelierAtr(pairIndex,now){
  return range>0?range/14:0;
 }
 function armHalfChandelier(p,price,now,previous={}){
- const d=p.long?1:-1;
- if(previous.half&&Number.isFinite(previous.halfStop)&&previous.halfStop>0&&Number.isFinite(previous.halfBest)&&previous.halfBest>0)
-  return {halfBest:previous.halfBest,halfStop:previous.halfStop};
+ const d=p.long?1:-1,anchor=p.entry;
+ if(!Number.isFinite(anchor)||anchor<=0)throw Error('Cannot arm Half a Chandelier without a valid entry price.');
+ if(previous.half&&Number.isFinite(previous.halfStop)&&previous.halfStop>0&&Number.isFinite(previous.halfBest)&&previous.halfBest>0){
+  const base=Number.isFinite(previous.halfBase)?previous.halfBase:previous.halfStop-d*.5*Math.max(0,d*(previous.halfBest-anchor));
+  return {halfAnchor:anchor,halfBase:base,halfBest:previous.halfBest,halfStop:previous.halfStop};
+ }
  const atr=halfChandelierAtr(p.pair,now);
  if(!(atr>0))throw Error('Half a Chandelier needs 15 consecutive completed one-minute candles (14 ATR ranges). Wait for history to finish loading.');
- const stop=price-d*3*atr;
+ const best=p.long?Math.max(anchor,price):Math.min(anchor,price);
+ const base=anchor-d*3*atr;
+ const stop=base+d*.5*Math.max(0,d*(best-anchor));
  if(!Number.isFinite(stop)||stop<=0||d*(price-stop)<=0)throw Error('Half a Chandelier cannot set a valid initial stop at this price.');
- return {halfBest:price,halfStop:stop};
+ return {halfAnchor:anchor,halfBase:base,halfBest:best,halfStop:stop};
 }
 function evaluateExit(p,price,now){
  const e=p.exits,d=p.long?1:-1;
@@ -349,9 +354,16 @@ function evaluateExit(p,price,now){
   if(d*(price-trailingStop(e.best,e.trail,d))<=0)return 'Trailing exit';
  }
  if(e.half&&e.halfStop>0){
-  const prior=Number.isFinite(e.halfBest)&&e.halfBest>0?e.halfBest:price;
-  const gain=Math.max(0,d*(price-prior));
-  if(gain){e.halfBest=price;e.halfStop+=d*gain*.5;}
+  // Use cumulative record highs/lows with a fixed entry anchor. Oscillations
+  // within the previous best never advance the stop; no tickwise drift.
+  const anchor=Number.isFinite(e.halfAnchor)&&e.halfAnchor>0?e.halfAnchor:p.entry;
+  if(Number.isFinite(anchor)&&anchor>0){
+   if(!Number.isFinite(e.halfBase))e.halfBase=e.halfStop-d*.5*Math.max(0,d*(e.halfBest-anchor));
+   const prior=Number.isFinite(e.halfBest)&&e.halfBest>0?e.halfBest:anchor;
+   const best=p.long?Math.max(anchor,prior,price):Math.min(anchor,prior,price);
+   e.halfAnchor=anchor;e.halfBest=best;
+   e.halfStop=e.halfBase+d*.5*Math.max(0,d*(best-anchor));
+  }
   if(d*(price-e.halfStop)<=0)return 'Half a Chandelier exit';
  }
  if(e.atr){
