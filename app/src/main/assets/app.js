@@ -318,6 +318,28 @@ function checkLiquidations(i){
  }
 }
 function trailingStop(best,percent,direction){return best*(1-direction*percent/100);}
+/* Half a Chandelier: initial 3×ATR(14) cushion and exactly 0.5× favorable move step. */
+function halfChandelierAtr(pairIndex,now){
+ const end=Math.floor(now/60000)*60000,bars=candlesOf(pairIndex).filter(c=>c.t<end).slice(-15);
+ if(bars.length!==15||bars[14].t!==end-60000||bars.some((c,i)=>c.source==='gap-fill'||i&&c.t-bars[i-1].t!==60000))return 0;
+ let range=0;
+ for(let i=1;i<15;i++){
+  const c=bars[i],prev=bars[i-1].c;
+  if(![c.h,c.l,prev].every(Number.isFinite)||c.l<=0||c.h<c.l)return 0;
+  range+=Math.max(c.h-c.l,Math.abs(c.h-prev),Math.abs(c.l-prev));
+ }
+ return range>0?range/14:0;
+}
+function armHalfChandelier(p,price,now,previous={}){
+ const d=p.long?1:-1;
+ if(previous.half&&Number.isFinite(previous.halfStop)&&previous.halfStop>0&&Number.isFinite(previous.halfBest)&&previous.halfBest>0)
+  return {halfBest:previous.halfBest,halfStop:previous.halfStop};
+ const atr=halfChandelierAtr(p.pair,now);
+ if(!(atr>0))throw Error('Half a Chandelier needs 15 consecutive completed one-minute candles (14 ATR ranges). Wait for history to finish loading.');
+ const stop=price-d*3*atr;
+ if(!Number.isFinite(stop)||stop<=0||d*(price-stop)<=0)throw Error('Half a Chandelier cannot set a valid initial stop at this price.');
+ return {halfBest:price,halfStop:stop};
+}
 function evaluateExit(p,price,now){
  const e=p.exits,d=p.long?1:-1;
  if(e.tp&&d*(price-e.tp)>=0)return 'Take profit';
@@ -325,6 +347,12 @@ function evaluateExit(p,price,now){
  if(e.trail){
   e.best=p.long?Math.max(e.best,price):Math.min(e.best,price);
   if(d*(price-trailingStop(e.best,e.trail,d))<=0)return 'Trailing exit';
+ }
+ if(e.half&&e.halfStop>0){
+  const prior=Number.isFinite(e.halfBest)&&e.halfBest>0?e.halfBest:price;
+  const gain=Math.max(0,d*(price-prior));
+  if(gain){e.halfBest=price;e.halfStop+=d*gain*.5;}
+  if(d*(price-e.halfStop)<=0)return 'Half a Chandelier exit';
  }
  if(e.atr){
   if(e.chandelier&&d*(price-e.chandelier)<=0)return 'Chandelier exit';
@@ -369,30 +397,30 @@ function editExits(p){
  $('exitLocal').hidden=false;
  $('exitTP').value=(paper?current.tp:Number(p.raw?.tp||0)/1e10)||'';
  $('exitSL').value=(paper?current.sl:Number(p.raw?.sl||0)/1e10)||'';
- $('exitTrail').value=current.trail||'';$('exitATR').value=current.atr||'';
+ $('exitTrail').value=current.trail||'';$('exitATR').value=current.atr||'';$('exitHalf').checked=!!current.half;
  $('savePaperExits').hidden=!paper;$('saveLiveTrail').hidden=paper;$('saveLiveTP').hidden=paper;$('saveLiveSL').hidden=paper;
- $('exitStatus').textContent=paper?'Paper exits use fresh quotes and the existing simulated fill delay.':'Fixed exits are sent to Gains. Trailing and Chandelier exits only run while TwinTrade is visible and connected.'+(current.triggered?' Last trigger: '+current.triggered+'. Save to rearm.':'');
+ $('exitStatus').textContent=paper?'Paper exits use fresh quotes and the existing simulated fill delay.':'Fixed exits are sent to Gains. Trailing, Chandelier and Half a Chandelier exits only run while TwinTrade is visible and connected. They are not on-chain stops.'+(current.triggered?' Last trigger: '+current.triggered+'. Save to rearm.':'');
  $('exitForm').onsubmit=event=>event.preventDefault();
  $('savePaperExits').onclick=()=>{
   try{
-   const exits={tp:+$('exitTP').value,sl:+$('exitSL').value,trail:+$('exitTrail').value,atr:+$('exitATR').value};
+   const exits={tp:+$('exitTP').value,sl:+$('exitSL').value,trail:+$('exitTrail').value,atr:+$('exitATR').value,half:$('exitHalf').checked};
    const px=priceOf(p.pair),d=p.long?1:-1;
    requireFresh(p.pair);
-   if(Object.values(exits).some(v=>!Number.isFinite(v)||v<0)||exits.trail>=100||exits.atr>100)throw Error('Check the prices, trailing percentage and ATR multiplier.');
+   if([exits.tp,exits.sl,exits.trail,exits.atr].some(v=>!Number.isFinite(v)||v<0)||exits.trail>=100||exits.atr>100)throw Error('Check the prices, trailing percentage and ATR multiplier.');
    if(exits.tp&&d*(exits.tp-px)<=0||exits.sl&&d*(exits.sl-px)>=0)throw Error('Take profit and stop loss must be on opposite sides of the current price.');
    if(window.Feed){const result=Feed.setExits(p.id,JSON.stringify(exits));if(result!=='OK')throw Error(result);syncNative();}
-   else{const open=book.positions.find(x=>x.id===p.id);if(!open||paperPendingFor(p.id,'close'))throw Error('Position is already closing.');open.exits={...exits,best:current.trail===exits.trail&&current.best||px,chandelier:current.atr===exits.atr&&current.chandelier||0};persist();}
+   else{const open=book.positions.find(x=>x.id===p.id);if(!open||paperPendingFor(p.id,'close'))throw Error('Position is already closing.');const halfState=exits.half?armHalfChandelier(p,px,Date.now(),current):{};open.exits={...exits,best:current.trail===exits.trail&&current.best||px,chandelier:current.atr===exits.atr&&current.chandelier||0,...halfState};persist();}
    dialog.close();render();
   }catch(e){$('exitStatus').textContent=e.message;}
  };
  $('saveLiveTrail').onclick=()=>{
   try{
-   const trail=+$('exitTrail').value,atr=+$('exitATR').value;
+   const trail=+$('exitTrail').value,atr=+$('exitATR').value,half=$('exitHalf').checked;
    if(!Number.isFinite(trail)||trail<0||trail>=100||!Number.isFinite(atr)||atr<0||atr>100)throw Error('Check the trailing percentage and ATR multiplier.');
-   if(trail||atr){
-    const price=liveQuote(p.pair);
-    if(!confirm('Enable an automatic LIVE market close for position '+p.index+' while TwinTrade is visible and connected?'))return;
-    liveExitRules.set(p.id,{tp:0,sl:0,trail,atr,best:current.trail===trail&&current.best||price,chandelier:current.atr===atr&&current.chandelier||0});
+   if(trail||atr||half){
+    const price=liveQuote(p.pair),halfState=half?armHalfChandelier(p,price,Date.now(),current):{};
+    if(!confirm('Enable an automatic LIVE market close for position '+p.index+' while TwinTrade is visible and connected? This is NOT an on-chain stop.'))return;
+    liveExitRules.set(p.id,{tp:0,sl:0,trail,atr,half,best:current.trail===trail&&current.best||price,chandelier:current.atr===atr&&current.chandelier||0,...halfState});
    }else liveExitRules.delete(p.id);
    saveLiveExitRules();
    dialog.close();
@@ -590,7 +618,8 @@ const EXIT_STYLE={
  tp:{label:'TP',meaning:'Take profit',color:'#57f2b3',dash:[12,4],width:2},
  sl:{label:'SL',meaning:'Stop loss',color:'#ff7c70',dash:[4,3],width:2},
  trail:{label:'TRAIL',meaning:'Trailing stop · follows the best price',color:'#62d7ff',dash:[10,3,2,3],width:2},
- chandelier:{label:'CHAN',meaning:'Chandelier exit · drawn once the ATR stop is calculated',color:'#ffd27c',dash:[2,3],width:2}
+ chandelier:{label:'CHAN',meaning:'Chandelier exit · drawn once the ATR stop is calculated',color:'#ffd27c',dash:[2,3],width:2},
+  half:{label:'½CHAN',meaning:'Half a Chandelier · 0.5× favorable-price step and 3×ATR cushion',color:'#e1a8ff',dash:[7,3],width:2.5}
 };
 function chartExitLevels(positions){
  const levels=[];
@@ -601,7 +630,8 @@ function chartExitLevels(positions){
    tp:paper?rules.tp:Number(p.raw?.tp)/1e10,
    sl:paper?rules.sl:Number(p.raw?.sl)/1e10,
    trail:rules.trail>0?trailingStop(rules.best,rules.trail,p.long?1:-1):0,
-   chandelier:rules.atr>0?rules.chandelier:0
+   chandelier:rules.atr>0?rules.chandelier:0,
+    half:rules.half?rules.halfStop:0
   };
   for(const [key,price] of Object.entries(values)){
    if(Number.isFinite(price)&&price>0)levels.push({price,style:EXIT_STYLE[key],side});
