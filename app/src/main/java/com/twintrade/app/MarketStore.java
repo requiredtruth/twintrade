@@ -81,11 +81,25 @@ public final class MarketStore {
   for(int i=0;i<pending.length();i++){JSONObject order=pending.getJSONObject(i);if("close".equals(order.optString("action"))&&id.equals(order.optString("positionId")))return true;}
   return false;
  }
+ /** 14-period ATR needs 15 consecutive completed, non-placeholder minutes. */
+ private static double halfAtr(int pair,long now)throws JSONException {
+  TreeMap<Long,JSONObject> candles=map(pair);long start=now/60000*60000-15*60000L;
+  double range=0,previous=0;
+  for(int i=0;i<15;i++){
+   JSONObject bar=candles.get(start+i*60000L);
+   if(bar==null||"gap-fill".equals(bar.optString("source")))return 0;
+   double hi=bar.getDouble("h"),lo=bar.getDouble("l"),close=bar.getDouble("c");
+   if(!Double.isFinite(hi)||!Double.isFinite(lo)||!Double.isFinite(close)||lo<=0||hi<lo)return 0;
+   if(i>0)range+=Math.max(hi-lo,Math.max(Math.abs(hi-previous),Math.abs(lo-previous)));
+   previous=close;
+  }
+  return range>0?range/14:0;
+ }
  public static synchronized String setExits(String id,String raw){
   try{
    book();
    JSONObject requested=new JSONObject(raw);
-   double tp=requested.getDouble("tp"),sl=requested.getDouble("sl"),trail=requested.getDouble("trail"),atr=requested.getDouble("atr");
+   double tp=requested.getDouble("tp"),sl=requested.getDouble("sl"),trail=requested.getDouble("trail"),atr=requested.getDouble("atr");boolean half=requested.optBoolean("half",false);
    for(double value:new double[]{tp,sl,trail,atr})if(!Double.isFinite(value)||value<0)throw new Exception("Invalid exit configuration.");
    if(trail>=100||atr>100)throw new Exception("Invalid trailing percentage or ATR multiplier.");
    JSONArray positions=book.getJSONArray("positions");
@@ -99,7 +113,18 @@ public final class MarketStore {
     JSONObject old=p.optJSONObject("exits");
     double best=old!=null&&old.optDouble("trail")==trail?old.optDouble("best",price):price;
     double chandelier=old!=null&&old.optDouble("atr")==atr?old.optDouble("chandelier",0):0;
-    p.put("exits",new JSONObject().put("tp",tp).put("sl",sl).put("trail",trail).put("atr",atr).put("best",best).put("chandelier",chandelier));
+    double halfBest=0,halfStop=0;
+    if(half){
+     if(old!=null&&old.optBoolean("half",false)&&old.optDouble("halfStop",0)>0&&old.optDouble("halfBest",0)>0){
+      halfBest=old.getDouble("halfBest");halfStop=old.getDouble("halfStop");
+     }else{
+      double initialAtr=halfAtr(pair,System.currentTimeMillis());
+      if(!(initialAtr>0))throw new Exception("Half a Chandelier needs 15 consecutive completed one-minute candles (14 ATR ranges). Wait for history to finish loading.");
+      halfBest=price;halfStop=price-d*3*initialAtr;
+      if(!Double.isFinite(halfStop)||halfStop<=0||d*(price-halfStop)<=0)throw new Exception("Half a Chandelier cannot set a valid initial stop at this price.");
+     }
+    }
+    p.put("exits",new JSONObject().put("tp",tp).put("sl",sl).put("trail",trail).put("atr",atr).put("half",half).put("best",best).put("chandelier",chandelier).put("halfBest",halfBest).put("halfStop",halfStop));
     save(true);
     return "OK";
    }
@@ -117,6 +142,14 @@ public final class MarketStore {
    double prevBest=exits.optDouble("best",price),best=longSide?Math.max(prevBest,price):Math.min(prevBest,price);
    if(best!=prevBest){exits.put("best",best);cachedBook=null;}
    if(d*(price-best*(1-d*trail/100))<=0)return "Trailing exit";
+  }
+  if(exits.optBoolean("half",false)){
+   double stop=exits.optDouble("halfStop",0),oldBest=exits.optDouble("halfBest",price);
+   if(stop>0){
+    double gain=Math.max(0,d*(price-oldBest));
+    if(gain>0){exits.put("halfBest",price).put("halfStop",stop+d*gain*.5);stop+=d*gain*.5;cachedBook=null;}
+    if(d*(price-stop)<=0)return "Half a Chandelier exit";
+   }
   }
   if(atr>0){
    double priorStop=exits.optDouble("chandelier",0);
