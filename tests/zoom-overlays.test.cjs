@@ -56,7 +56,7 @@ texts.length=0;run("book.positions=[];liveExitRules.get('l').best=97;liveExitRul
 assert(texts.includes('TRAIL S · $98.94'));
 assert(!texts.some(s=>s.startsWith('CHAN')));
 assert.match(node('legendRows').innerHTML,/Chandelier exit/);
- run("mode='paper';book.positions[0].exits.half=true;book.positions[0].exits.halfStop=97;draw()");
+ run("mode='paper';book.positions=[{id:'paper-half',pair:300,kind:'paper',long:true,entry:100,lev:100,amount:10,cost:{liq:90,fee:0,slip:0,borrow:0,funding:0},exits:{half:true,halfBest:100,halfAnchor:100,halfBase:97,halfStop:97}}];draw()");
  assert(texts.includes('½CHAN L D · $97.00'),'paper Half a Chandelier line missing');
  run("mode='live';liveExitRules.get('l').half=true;liveExitRules.get('l').halfStop=104;draw()");
  assert(texts.includes('½CHAN S · $104.00'),'live Half a Chandelier line missing');
