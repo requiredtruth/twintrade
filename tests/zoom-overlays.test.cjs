@@ -56,6 +56,11 @@ texts.length=0;run("book.positions=[];liveExitRules.get('l').best=97;liveExitRul
 assert(texts.includes('TRAIL S · $98.94'));
 assert(!texts.some(s=>s.startsWith('CHAN')));
 assert.match(node('legendRows').innerHTML,/Chandelier exit/);
+ run("mode='paper';book.positions[0].exits.half=true;book.positions[0].exits.halfStop=97;draw()");
+ assert(texts.includes('½CHAN L D · $97.00'),'paper Half a Chandelier line missing');
+ run("mode='live';liveExitRules.get('l').half=true;liveExitRules.get('l').halfStop=104;draw()");
+ assert(texts.includes('½CHAN S · $104.00'),'live Half a Chandelier line missing');
+ assert.match(node('legendRows').innerHTML,/Half a Chandelier/);
 run('mode="paper";livePositions=[];view={span:1440,off:3,yOff:1}');
 run('checkpointSession()');const restored=boot();assert.equal(restored.run('pair'),0);assert.equal(restored.run('view.span'),1440);assert.equal(restored.run('view.off'),3);assert.equal(restored.run('publicTrades.length'),4);
 const native=fs.readFileSync(path.join(__dirname,'../app/src/main/java/com/twintrade/app/MainActivity.java'),'utf8');assert(native.includes('web.onResume()'));assert(native.includes('checkpointSession()'));const resume=native.split('protected void onResume()')[1].split('@Override')[0];assert(!resume.includes('loadUrl')&&!resume.includes('reload'));
